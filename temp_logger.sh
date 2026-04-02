@@ -2,15 +2,19 @@
 
 # Function to display usage instructions
 usage() {
-    echo "Usage: $0 <interval_in_seconds> <total_duration_in_seconds> [--no-gpu] [--no-wormhole] [--no-nvme]"
+    echo "Usage: $0 <interval_in_seconds> <total_duration_in_seconds> [--no-gpu] [--no-wormhole] [--no-nvme] [--no-blackhole]"
     echo "  --no-gpu: Optional flag to disable GPU temperature measurement"
     echo "  --no-wormhole: Optional flag to disable Tenstorrent N300 temperature measurement"
     echo "  --no-nvme: Optional flag to disable NVMe temperature measurement"
+# [HK]    
+    echo "  --no-blackhole: Optional flag to disable Tenstorrent N300 temperature measurement"
+# [HK]
+
     exit 1
 }
 
 # Check if the number of arguments is valid
-if [ $# -lt 2 ] || [ $# -gt 5 ]; then
+if [ $# -lt 2 ] || [ $# -gt 6 ]; then
     usage
 fi
 
@@ -28,6 +32,9 @@ DURATION=$2
 NO_GPU=false
 NO_WORMHOLE=false
 NO_NVME=false
+# [HK]
+NO_BLACKHOLE=false
+# [HK]
 
 # Check for flags in the provided arguments
 if [ $# -ge 3 ]; then
@@ -42,6 +49,11 @@ if [ $# -ge 3 ]; then
             --no-nvme)
                 NO_NVME=true  # Disable NVMe temperature measurement
                 ;;
+# [HK]
+	    --no-blackhole)
+		NO_BLACKHOLE=true  # Disable NVMe temperature measurement
+		;;
+# [HK]
         esac
     done
 fi
@@ -99,6 +111,12 @@ fi
 if [ "$NO_WORMHOLE" == "false" ]; then
     HEADER="$HEADER,Wormhole_N300_Temperatures"
 fi
+
+# [HK]
+if [ "$NO_BLACKHOLE" == "false" ]; then
+    HEADER="$HEADER,Blackhole_P150_Temperatures"
+fi
+# [HK]
 HEADER="$HEADER,MEM_TOTAL_MB,MEM_USED_MB"
 echo $HEADER > $LOG_FILE
 
@@ -137,13 +155,32 @@ for ((i=0; i<REPEAT_COUNT; i++)); do
     if [ "$NO_WORMHOLE" == "false" ]; then
         WORMHOLE_TEMPS=$(sensors | grep -A 3 -E 'wormhole-pci-[0-f]+' | grep 'asic1_temp' | awk '{gsub(/[+°C]/, "", $2); printf "%s,", $2}' | sed 's/,$//')
     fi
-
+# [HK]
+    # Collect Blackhole P150 temperatures if enabled
+    BLACKHOLE_TEMPS=""
+    if [ "$NO_BLACKHOLE" == "false" ]; then
+        BLACKHOLE_TEMPS=$(sensors | grep -A 5 -E 'blackhole-pci-[0-f]+' | grep 'asic_temp' | awk '{gsub(/[+°C]/, "", $2); printf "%s,", $2}' | sed 's/,$//')
+    fi
+# [HK]
     # Assemble the log entry
     LOG_ENTRY="$CURRENT_TIME"
     if [ "$NO_NVME" == "false" ]; then
         LOG_ENTRY="$LOG_ENTRY,$NVME_TEMP"
     fi
-    LOG_ENTRY="$LOG_ENTRY$CPU_TEMPS$GPU_TEMPS,$WORMHOLE_TEMPS,${MEM_TOTAL}MB,${MEM_USED}MB"
+# [HK]
+    LOG_ENTRY="$LOG_ENTRY$CPU_TEMPS"
+    if [ "$NO_GPU" == "false" ]; then
+	LOG_ENTRY="$LOG_ENTRY$GPU_TEMPS"
+    fi
+    if [ "$NO_WORMHOLE" == "false" ]; then
+	LOG_ENTRY="$LOG_ENTRY,$WORMHOLE_TEMPS"
+    fi
+    if [ "$NO_BLACKHOLE" == "false" ]; then
+	LOG_ENTRY="$LOG_ENTRY,$BLACKHOLE_TEMPS"
+    fi
+    LOG_ENTRY="$LOG_ENTRY,${MEM_TOTAL}MB,${MEM_USED}MB"
+    
+#LOG_ENTRY="$LOG_ENTRY$CPU_TEMPS$GPU_TEMPS,$WORMHOLE_TEMPS,$BLACKHOLE_TEMPS,${MEM_TOTAL}MB,${MEM_USED}MB"
 
     # Write the collected data to the log file
     echo "$LOG_ENTRY" >> $LOG_FILE
